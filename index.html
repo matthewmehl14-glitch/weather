@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#050914" />
   <title>Live Weather Dashboard</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     :root {
       --bg-top: #0c1f3d;
@@ -529,7 +530,6 @@
       50% { transform: translateY(-5px); }
     }
 
-    /* Crisp solid white temperature for maximum readability */
     .temp {
       font-size: 4.1rem;
       font-weight: 800;
@@ -613,6 +613,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
       gap: 8px;
     }
 
@@ -669,7 +670,6 @@
       overflow: hidden;
     }
 
-    /* Glass reflection highlight */
     .gauge-tube::after {
       content: "";
       position: absolute;
@@ -683,7 +683,6 @@
       z-index: 3;
     }
 
-    /* Tick marks inside tube */
     .gauge-ticks {
       position: absolute;
       inset: 0;
@@ -750,14 +749,6 @@
       gap: 10px;
     }
 
-    .gauge-hero-row {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
     .gauge-main-value {
       font-size: 2rem;
       font-weight: 800;
@@ -815,6 +806,162 @@
     }
 
     .gauge-forecast-note strong { color: #ffffff; }
+
+    /* ========================
+       LIVE RADAR CARD
+       ======================== */
+    .radar-source-tabs {
+      display: inline-flex;
+      background: rgba(5, 10, 20, 0.7);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .radar-tab {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 0.68rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .radar-tab.active {
+      background: var(--accent);
+      color: #03101a;
+      box-shadow: 0 0 10px var(--accent-glow);
+    }
+
+    .radar-map-wrap {
+      position: relative;
+      width: 100%;
+      height: 310px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #070d18;
+    }
+
+    #radarMap {
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background: #070d18;
+    }
+
+    .radar-center-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 500;
+      background: rgba(10, 18, 32, 0.88);
+      color: #ffffff;
+      border: 1px solid var(--border-bright);
+      border-radius: 10px;
+      width: 34px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1rem;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    }
+
+    .radar-center-btn:active { transform: scale(0.94); }
+
+    .radar-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 11px;
+    }
+
+    .radar-play-btn {
+      flex: 0 0 auto;
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border-bright);
+      background: rgba(0, 212, 255, 0.16);
+      color: #ffffff;
+      font-size: 0.9rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s, transform 0.15s;
+    }
+
+    .radar-play-btn:active { transform: scale(0.94); }
+
+    .radar-slider {
+      flex: 1 1 auto;
+      min-width: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 6px;
+    }
+
+    .radar-time-label {
+      flex: 0 0 auto;
+      min-width: 82px;
+      text-align: right;
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: #ffffff;
+      background: var(--tile);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      padding: 5px 9px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+
+    .radar-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 10px;
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+
+    .radar-bar {
+      flex: 1;
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #00e5ff 0%, #22c55e 28%, #facc15 55%, #ef4444 80%, #d946ef 100%);
+    }
+
+    .radar-bar.global {
+      background: linear-gradient(90deg, #7dd3fc 0%, #38bdf8 30%, #2563eb 60%, #7c3aed 85%, #f43f5e 100%);
+    }
+
+    /* Pulsing radar pin */
+    .radar-pin {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #00d4ff;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 0 0 6px rgba(0, 212, 255, 0.28), 0 0 14px #00d4ff;
+    }
+
+    .leaflet-control-attribution {
+      background: rgba(6, 11, 20, 0.72) !important;
+      color: #8aa0be !important;
+      font-size: 9px !important;
+    }
+    .leaflet-control-attribution a { color: #7dd3fc !important; }
 
     /* Hourly Forecast */
     .hourly-strip {
@@ -987,6 +1134,7 @@
       text-align: center;
       font-size: 0.72rem;
       color: #778eab;
+      line-height: 1.5;
     }
 
     .attribution a { color: #9ab5da; text-decoration: none; }
@@ -1032,6 +1180,8 @@
       .gauge-layout { gap: 12px; }
       .gauge-tube { width: 34px; min-height: 128px; }
       .gauge-main-value { font-size: 1.75rem; }
+
+      .radar-map-wrap { height: 270px; }
 
       .day-row {
         grid-template-columns: 58px 36px minmax(0, 1fr) 72px;
@@ -1164,6 +1314,34 @@
         </div>
       </div>
 
+      <!-- LIVE WEATHER RADAR -->
+      <div class="section-card">
+        <div class="section-title">
+          <span>📡 Live Radar</span>
+          <div class="radar-source-tabs">
+            <button type="button" class="radar-tab active" id="radarTabUs">US NEXRAD</button>
+            <button type="button" class="radar-tab" id="radarTabGlobal">Global</button>
+          </div>
+        </div>
+
+        <div class="radar-map-wrap">
+          <div id="radarMap"></div>
+          <button type="button" class="radar-center-btn" id="radarCenterBtn" title="Re-center on city">◎</button>
+        </div>
+
+        <div class="radar-controls">
+          <button type="button" class="radar-play-btn" id="radarPlayBtn" title="Play / Pause Radar Loop">▶</button>
+          <input type="range" class="radar-slider" id="radarSlider" min="0" max="10" value="10" />
+          <div class="radar-time-label" id="radarTimeLabel">Live</div>
+        </div>
+
+        <div class="radar-legend">
+          <span>Light</span>
+          <div class="radar-bar" id="radarLegendBar"></div>
+          <span>Heavy / Severe</span>
+        </div>
+      </div>
+
       <!-- HOURLY FORECAST -->
       <div class="section-card">
         <div class="section-title"><span>Next 24 Hours</span></div>
@@ -1186,11 +1364,14 @@
     </div>
 
     <div class="attribution">
-      Forecast &amp; precip by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> ·
-      Alerts by <a href="https://www.weather.gov/" target="_blank" rel="noopener">NOAA / NWS</a>
+      Forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> ·
+      Alerts by <a href="https://www.weather.gov/" target="_blank" rel="noopener">NOAA / NWS</a> ·
+      Radar by <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM NEXRAD</a> &amp;
+      <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>
     </div>
   </div>
 
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const REFRESH_SECONDS = 300; // 5 minutes
     const FAV_STORAGE_KEY = "live_weather_favorites_v1";
@@ -1210,12 +1391,24 @@
       DC: "District of Columbia"
     };
 
+    const NEXRAD_OFFSETS = [50, 45, 40, 35, 30, 25, 20, 15, 10, 5, 0];
+
     let currentLocation = null;
     let favorites = loadFavorites();
     let useMetric = localStorage.getItem(UNIT_STORAGE_KEY) === "true";
     let countdown = REFRESH_SECONDS;
     let timerId = null;
     let isFetching = false;
+
+    /* Radar state */
+    let radarMap = null;
+    let radarMarker = null;
+    let radarSource = "us"; // "us" (IEM NEXRAD) or "global" (RainViewer)
+    let userPickedRadarSource = false;
+    let radarFrames = []; // [{ url, label, maxNativeZoom, layer }]
+    let radarFrameIdx = 0;
+    let radarPlaying = false;
+    let radarPlayTimer = null;
 
     const els = {
       form: document.getElementById("searchForm"),
@@ -1249,6 +1442,13 @@
       snowToday: document.getElementById("snowToday"),
       moisture24h: document.getElementById("moisture24h"),
       gaugeForecastNote: document.getElementById("gaugeForecastNote"),
+      radarTabUs: document.getElementById("radarTabUs"),
+      radarTabGlobal: document.getElementById("radarTabGlobal"),
+      radarCenterBtn: document.getElementById("radarCenterBtn"),
+      radarPlayBtn: document.getElementById("radarPlayBtn"),
+      radarSlider: document.getElementById("radarSlider"),
+      radarTimeLabel: document.getElementById("radarTimeLabel"),
+      radarLegendBar: document.getElementById("radarLegendBar"),
       hourly: document.getElementById("hourlyStrip"),
       daily: document.getElementById("dailyList"),
       lastUpdated: document.getElementById("lastUpdated"),
@@ -1424,6 +1624,190 @@
     animateFx();
 
     /* ========================
+       LIVE RADAR (LEAFLET + IEM NEXRAD / RAINVIEWER)
+       ======================== */
+    function isLikelyUs(lat, lon) {
+      return (lat >= 17 && lat <= 72 && lon >= -170 && lon <= -64);
+    }
+
+    function stopRadarPlayback() {
+      radarPlaying = false;
+      if (radarPlayTimer) {
+        clearTimeout(radarPlayTimer);
+        radarPlayTimer = null;
+      }
+      els.radarPlayBtn.textContent = "▶";
+    }
+
+    function clearRadarLayers() {
+      stopRadarPlayback();
+      radarFrames.forEach((f) => {
+        if (f.layer && radarMap) radarMap.removeLayer(f.layer);
+      });
+      radarFrames = [];
+    }
+
+    function ensureFrameLayer(idx) {
+      const f = radarFrames[idx];
+      if (!f || !radarMap) return;
+      if (!f.layer) {
+        f.layer = L.tileLayer(f.url, {
+          tileSize: 256,
+          opacity: 0,
+          maxNativeZoom: f.maxNativeZoom,
+          maxZoom: 14,
+          zIndex: 200,
+        }).addTo(radarMap);
+      }
+    }
+
+    function showRadarFrame(idx) {
+      if (!radarFrames.length) return;
+      const safeIdx = Math.max(0, Math.min(idx, radarFrames.length - 1));
+      ensureFrameLayer(safeIdx);
+
+      radarFrames.forEach((f, i) => {
+        if (f.layer) {
+          f.layer.setOpacity(i === safeIdx ? 0.75 : 0);
+        }
+      });
+
+      radarFrameIdx = safeIdx;
+      els.radarSlider.value = String(safeIdx);
+      els.radarTimeLabel.textContent = radarFrames[safeIdx].label;
+    }
+
+    function stepRadarLoop() {
+      if (!radarPlaying || !radarFrames.length) return;
+      const nextIdx = (radarFrameIdx + 1) % radarFrames.length;
+      showRadarFrame(nextIdx);
+      const isLast = nextIdx === radarFrames.length - 1;
+      radarPlayTimer = setTimeout(stepRadarLoop, isLast ? 1400 : 650);
+    }
+
+    function toggleRadarPlay() {
+      if (!radarFrames.length) return;
+      if (radarPlaying) {
+        stopRadarPlayback();
+        return;
+      }
+      // Pre-attach all loop layers once playback starts
+      radarFrames.forEach((_, i) => ensureFrameLayer(i));
+      radarPlaying = true;
+      els.radarPlayBtn.textContent = "⏸";
+      if (radarFrameIdx === radarFrames.length - 1) {
+        showRadarFrame(0);
+        radarPlayTimer = setTimeout(stepRadarLoop, 650);
+      } else {
+        stepRadarLoop();
+      }
+    }
+
+    function updateRadarTabsUI() {
+      els.radarTabUs.className = radarSource === "us" ? "radar-tab active" : "radar-tab";
+      els.radarTabGlobal.className = radarSource === "global" ? "radar-tab active" : "radar-tab";
+      els.radarLegendBar.className = radarSource === "global" ? "radar-bar global" : "radar-bar";
+    }
+
+    async function loadRadarFrames() {
+      if (!radarMap) return;
+      clearRadarLayers();
+      updateRadarTabsUI();
+      els.radarTimeLabel.textContent = "Loading...";
+
+      const cacheBust = Math.floor(Date.now() / 60000);
+
+      if (radarSource === "us") {
+        radarFrames = NEXRAD_OFFSETS.map((minsAgo) => {
+          const suffix = minsAgo === 0 ? "" : `-m${String(minsAgo).padStart(2, "0")}m`;
+          const dt = new Date(Date.now() - minsAgo * 60000);
+          const clock = dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+          return {
+            url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913${suffix}/{z}/{x}/{y}.png?v=${cacheBust}`,
+            label: minsAgo === 0 ? "Live" : `${clock}`,
+            maxNativeZoom: 10,
+            layer: null,
+          };
+        });
+
+        els.radarSlider.max = String(radarFrames.length - 1);
+        showRadarFrame(radarFrames.length - 1);
+        return;
+      }
+
+      // Global radar via RainViewer (past 2 hours, Universal Blue scheme 2, max zoom 7)
+      try {
+        const res = await fetch("https://api.rainviewer.com/public/weather-maps.json", { cache: "no-store" });
+        if (!res.ok) throw new Error("RainViewer unavailable");
+        const rv = await res.json();
+        const past = (rv.radar && rv.radar.past) || [];
+
+        if (!past.length) {
+          els.radarTimeLabel.textContent = "No data";
+          return;
+        }
+
+        radarFrames = past.map((frame, i) => {
+          const dt = new Date(frame.time * 1000);
+          const clock = dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+          return {
+            url: `${rv.host}${frame.path}/256/{z}/{x}/{y}/2/1_1.png`,
+            label: i === past.length - 1 ? `Live (${clock})` : clock,
+            maxNativeZoom: 7,
+            layer: null,
+          };
+        });
+
+        els.radarSlider.max = String(radarFrames.length - 1);
+        showRadarFrame(radarFrames.length - 1);
+      } catch (_) {
+        els.radarTimeLabel.textContent = "Unavailable";
+      }
+    }
+
+    function initOrUpdateRadar(lat, lon, moveView = true) {
+      if (typeof L === "undefined") return;
+
+      if (!userPickedRadarSource) {
+        radarSource = isLikelyUs(lat, lon) ? "us" : "global";
+      }
+
+      if (!radarMap) {
+        radarMap = L.map("radarMap", {
+          center: [lat, lon],
+          zoom: 8,
+          minZoom: 4,
+          maxZoom: 12,
+          zoomControl: true,
+        });
+
+        L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+          subdomains: "abcd",
+          maxZoom: 18,
+          attribution: "&copy; OSM &amp; CARTO",
+        }).addTo(radarMap);
+
+        const pinIcon = L.divIcon({
+          className: "",
+          html: '<div class="radar-pin"></div>',
+          iconSize: [14, 14],
+          iconAnchor: [7, 7],
+        });
+
+        radarMarker = L.marker([lat, lon], { icon: pinIcon, interactive: false }).addTo(radarMap);
+      } else {
+        if (radarMarker) radarMarker.setLatLng([lat, lon]);
+        if (moveView) radarMap.setView([lat, lon], 8, { animate: true });
+      }
+
+      setTimeout(() => {
+        if (radarMap) radarMap.invalidateSize();
+      }, 150);
+
+      loadRadarFrames();
+    }
+
+    /* ========================
        FAVORITES & HELPERS
        ======================== */
     function loadFavorites() {
@@ -1595,13 +1979,11 @@
       let rainToday = 0;
       let snowToday = 0;
 
-      // Find current hour index in hourly array
       let currIdx = -1;
       for (let i = 0; i < h.time.length; i++) {
         if (h.time[i].slice(0, 13) <= currentHourPrefix) {
           currIdx = i;
         }
-        // Sum today's hours since midnight (Open-Meteo hourly precip is preceding-hour total, so skip 00:00)
         if (
           h.time[i].startsWith(todayStr) &&
           !h.time[i].endsWith("T00:00") &&
@@ -1613,7 +1995,6 @@
         }
       }
 
-      // Rolling Last 24 Hours total liquid moisture
       let moisture24h = 0;
       if (currIdx >= 0) {
         const start24 = Math.max(0, currIdx - 23);
@@ -1622,7 +2003,6 @@
         }
       }
 
-      // Full-day forecast total
       const forecastMoisture = Math.max(
         moistureToday,
         normalizeLiquid(d.precipitation_sum[todayIdx], dUnits.precipitation_sum)
@@ -1632,7 +2012,6 @@
         normalizeSnow(d.snowfall_sum[todayIdx], dUnits.snowfall_sum)
       );
 
-      // Dynamic gauge scale (default 2.0" or 40mm; auto-expands for heavy storms)
       const peakVal = Math.max(moistureToday, forecastMoisture);
       let maxScale = useMetric ? 40 : 2.0;
       if (peakVal > maxScale) {
@@ -1651,14 +2030,12 @@
         : 0;
       els.gaugeFill.style.height = `${fillPct.toFixed(1)}%`;
 
-      // Switch liquid tint to frosty icy-blue if snow is the main precipitation today
       if (snowToday > 0 && snowToday >= rainToday) {
         els.gaugeFill.classList.add("snow-mode");
       } else {
         els.gaugeFill.classList.remove("snow-mode");
       }
 
-      // Show dashed amber line for expected full-day moisture if more is still on the way
       if (forecastMoisture > moistureToday + (useMetric ? 0.4 : 0.02)) {
         const fcPct = Math.min(98, (forecastMoisture / maxScale) * 100);
         els.gaugeForecastLine.style.bottom = `${fcPct.toFixed(1)}%`;
@@ -1667,7 +2044,6 @@
         els.gaugeForecastLine.style.display = "none";
       }
 
-      // Status pill
       const inEquiv = useMetric ? moistureToday / 25.4 : moistureToday;
       let statusLabel = "Dry Today";
       if (snowToday > 0 && rainToday === 0) statusLabel = "Snow Logged";
@@ -1784,7 +2160,7 @@
       }
     }
 
-    async function fetchWeather() {
+    async function fetchWeather(moveRadarView = false) {
       if (!currentLocation || isFetching) return;
       isFetching = true;
 
@@ -1860,7 +2236,7 @@
           els.hourly.appendChild(card);
         }
 
-        // 5-Day Forecast (starting from Today)
+        // 5-Day Forecast
         const dailyEnd = Math.min(todayIdx + 5, d.time.length);
         const weekMin = Math.min(...d.temperature_2m_min.slice(todayIdx, dailyEnd));
         const weekMax = Math.max(...d.temperature_2m_max.slice(todayIdx, dailyEnd));
@@ -1907,7 +2283,10 @@
           second: "2-digit",
         });
 
+        // Reveal card BEFORE initializing Leaflet so map dimensions calculate properly
         els.card.style.display = "block";
+        initOrUpdateRadar(currentLocation.lat, currentLocation.lon, moveRadarView);
+
         renderFavorites();
         setStatus("");
       } catch (err) {
@@ -1926,7 +2305,7 @@
         countdown -= 1;
         if (countdown <= 0) {
           countdown = REFRESH_SECONDS;
-          fetchWeather();
+          fetchWeather(false);
         }
         els.countdown.textContent = formatCountdown(countdown);
       }, 1000);
@@ -1934,7 +2313,8 @@
 
     function selectLocation(loc) {
       currentLocation = loc;
-      fetchWeather();
+      userPickedRadarSource = false;
+      fetchWeather(true);
       startAutoRefresh();
     }
 
@@ -2047,6 +2427,7 @@
       );
     }
 
+    /* Event Listeners */
     els.form.addEventListener("submit", (e) => {
       e.preventDefault();
       const q = els.input.value.trim();
@@ -2071,16 +2452,43 @@
       localStorage.setItem(UNIT_STORAGE_KEY, String(useMetric));
       updateUnitButton();
       if (currentLocation) {
-        fetchWeather();
+        fetchWeather(false);
         startAutoRefresh();
       }
     });
 
     els.manualRefresh.addEventListener("click", () => {
       if (currentLocation) {
-        fetchWeather();
+        fetchWeather(false);
         startAutoRefresh();
       }
+    });
+
+    els.radarTabUs.addEventListener("click", () => {
+      if (radarSource === "us") return;
+      userPickedRadarSource = true;
+      radarSource = "us";
+      loadRadarFrames();
+    });
+
+    els.radarTabGlobal.addEventListener("click", () => {
+      if (radarSource === "global") return;
+      userPickedRadarSource = true;
+      radarSource = "global";
+      loadRadarFrames();
+    });
+
+    els.radarCenterBtn.addEventListener("click", () => {
+      if (radarMap && currentLocation) {
+        radarMap.setView([currentLocation.lat, currentLocation.lon], 8, { animate: true });
+      }
+    });
+
+    els.radarPlayBtn.addEventListener("click", toggleRadarPlay);
+
+    els.radarSlider.addEventListener("input", (e) => {
+      stopRadarPlayback();
+      showRadarFrame(parseInt(e.target.value, 10));
     });
 
     renderFavorites();
