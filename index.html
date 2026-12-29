@@ -856,25 +856,52 @@
       background: #070d18;
     }
 
-    .radar-center-btn {
+    .radar-overlay-btns {
       position: absolute;
       top: 10px;
       right: 10px;
       z-index: 500;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .radar-style-btn,
+    .radar-center-btn {
       background: rgba(10, 18, 32, 0.88);
       color: #ffffff;
       border: 1px solid var(--border-bright);
       border-radius: 10px;
-      width: 34px;
       height: 34px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 1rem;
       cursor: pointer;
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      transition: background 0.2s, color 0.2s, transform 0.15s;
     }
 
+    .radar-style-btn {
+      padding: 0 11px;
+      font-size: 0.74rem;
+      font-weight: 800;
+      gap: 5px;
+      white-space: nowrap;
+    }
+
+    .radar-style-btn.active {
+      background: var(--accent);
+      color: #03101a;
+      border-color: var(--accent);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    .radar-center-btn {
+      width: 34px;
+      font-size: 1rem;
+    }
+
+    .radar-style-btn:active,
     .radar-center-btn:active { transform: scale(0.94); }
 
     .radar-controls {
@@ -1326,7 +1353,10 @@
 
         <div class="radar-map-wrap">
           <div id="radarMap"></div>
-          <button type="button" class="radar-center-btn" id="radarCenterBtn" title="Re-center on city">◎</button>
+          <div class="radar-overlay-btns">
+            <button type="button" class="radar-style-btn" id="radarStyleBtn" title="Toggle Satellite View">🛰️ Satellite</button>
+            <button type="button" class="radar-center-btn" id="radarCenterBtn" title="Re-center on city">◎</button>
+          </div>
         </div>
 
         <div class="radar-controls">
@@ -1376,6 +1406,7 @@
     const REFRESH_SECONDS = 300; // 5 minutes
     const FAV_STORAGE_KEY = "live_weather_favorites_v1";
     const UNIT_STORAGE_KEY = "live_weather_metric_v1";
+    const RADAR_STYLE_KEY = "live_weather_radar_style_v1";
 
     const US_STATES = {
       AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
@@ -1409,6 +1440,8 @@
     let radarFrameIdx = 0;
     let radarPlaying = false;
     let radarPlayTimer = null;
+    let radarMapStyle = localStorage.getItem(RADAR_STYLE_KEY) || "dark"; // "dark" or "satellite"
+    let radarBasemaps = null;
 
     const els = {
       form: document.getElementById("searchForm"),
@@ -1444,6 +1477,7 @@
       gaugeForecastNote: document.getElementById("gaugeForecastNote"),
       radarTabUs: document.getElementById("radarTabUs"),
       radarTabGlobal: document.getElementById("radarTabGlobal"),
+      radarStyleBtn: document.getElementById("radarStyleBtn"),
       radarCenterBtn: document.getElementById("radarCenterBtn"),
       radarPlayBtn: document.getElementById("radarPlayBtn"),
       radarSlider: document.getElementById("radarSlider"),
@@ -1624,7 +1658,7 @@
     animateFx();
 
     /* ========================
-       LIVE RADAR (LEAFLET + IEM NEXRAD / RAINVIEWER)
+       LIVE RADAR (LEAFLET + ESRI + IEM NEXRAD / RAINVIEWER)
        ======================== */
     function isLikelyUs(lat, lon) {
       return (lat >= 17 && lat <= 72 && lon >= -170 && lon <= -64);
@@ -1691,7 +1725,6 @@
         stopRadarPlayback();
         return;
       }
-      // Pre-attach all loop layers once playback starts
       radarFrames.forEach((_, i) => ensureFrameLayer(i));
       radarPlaying = true;
       els.radarPlayBtn.textContent = "⏸";
@@ -1735,7 +1768,7 @@
         return;
       }
 
-      // Global radar via RainViewer (past 2 hours, Universal Blue scheme 2, max zoom 7)
+      // Global radar via RainViewer
       try {
         const res = await fetch("https://api.rainviewer.com/public/weather-maps.json", { cache: "no-store" });
         if (!res.ok) throw new Error("RainViewer unavailable");
@@ -1765,6 +1798,22 @@
       }
     }
 
+    function applyRadarBasemap() {
+      if (!radarMap || !radarBasemaps) return;
+      const isSat = radarMapStyle === "satellite";
+
+      Object.values(radarBasemaps).forEach(({ base, labels }) => {
+        if (radarMap.hasLayer(base)) radarMap.removeLayer(base);
+        if (radarMap.hasLayer(labels)) radarMap.removeLayer(labels);
+      });
+
+      const active = isSat ? radarBasemaps.satellite : radarBasemaps.dark;
+      active.base.addTo(radarMap);
+      active.labels.addTo(radarMap);
+
+      els.radarStyleBtn.classList.toggle("active", isSat);
+    }
+
     function initOrUpdateRadar(lat, lon, moveView = true) {
       if (typeof L === "undefined") return;
 
@@ -1781,11 +1830,34 @@
           zoomControl: true,
         });
 
-        L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-          subdomains: "abcd",
-          maxZoom: 18,
-          attribution: "&copy; OSM &amp; CARTO",
-        }).addTo(radarMap);
+        radarBasemaps = {
+          dark: {
+            base: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+              maxZoom: 16,
+              zIndex: 100,
+              attribution: "Tiles &copy; Esri",
+            }),
+            labels: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+              maxZoom: 16,
+              zIndex: 300,
+              opacity: 0.9,
+            }),
+          },
+          satellite: {
+            base: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+              maxZoom: 16,
+              zIndex: 100,
+              attribution: "Imagery &copy; Esri",
+            }),
+            labels: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
+              maxZoom: 16,
+              zIndex: 300,
+              opacity: 0.95,
+            }),
+          },
+        };
+
+        applyRadarBasemap();
 
         const pinIcon = L.divIcon({
           className: "",
@@ -2476,6 +2548,12 @@
       userPickedRadarSource = true;
       radarSource = "global";
       loadRadarFrames();
+    });
+
+    els.radarStyleBtn.addEventListener("click", () => {
+      radarMapStyle = radarMapStyle === "satellite" ? "dark" : "satellite";
+      try { localStorage.setItem(RADAR_STYLE_KEY, radarMapStyle); } catch (_) {}
+      applyRadarBasemap();
     });
 
     els.radarCenterBtn.addEventListener("click", () => {
