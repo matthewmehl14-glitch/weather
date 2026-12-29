@@ -1,0 +1,1131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Weather Dashboard</title>
+  <style>
+    :root {
+      --bg: #070b12;
+      --card: #0f1724;
+      --subcard: #0a101b;
+      --tile: #0f1829;
+      --border: #1e2d45;
+      --accent: #00d4ff;
+      --accent-glow: rgba(0, 212, 255, 0.22);
+      --text: #eef4ff;
+      --muted: #8aa0be;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ff3b5c;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #101c30 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 24px 16px 40px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 720px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: 0 16px 45px rgba(0, 0, 0, 0.6), 0 0 25px var(--accent-glow);
+      align-self: flex-start;
+    }
+
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .title {
+      font-size: 1.15rem;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      color: var(--accent);
+      text-transform: uppercase;
+    }
+
+    .unit-toggle {
+      background: #0a101a;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.85rem;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .unit-toggle:hover {
+      border-color: var(--accent);
+      box-shadow: 0 0 10px var(--accent-glow);
+    }
+
+    .search-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      background: #080d16;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+
+    input[type="text"]:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 10px var(--accent-glow);
+    }
+
+    button.btn {
+      background: var(--accent);
+      color: #041018;
+      border: none;
+      padding: 10px 15px;
+      border-radius: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.9rem;
+      transition: opacity 0.2s;
+      white-space: nowrap;
+    }
+
+    button.btn:hover { opacity: 0.88; }
+
+    button.btn-secondary {
+      background: #142238;
+      color: var(--accent);
+      border: 1px solid var(--border);
+    }
+
+    /* Favorites & Suggestions */
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 12px;
+      align-items: center;
+    }
+
+    .chip-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+      margin-right: 2px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #0b1320;
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 0.82rem;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .chip:hover { border-color: var(--accent); }
+
+    .chip.active {
+      border-color: var(--accent);
+      background: rgba(0, 212, 255, 0.12);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .chip-remove {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 0.95rem;
+      line-height: 1;
+      padding: 0 2px;
+    }
+
+    .chip-remove:hover { color: var(--danger); }
+
+    .status-msg {
+      font-size: 0.88rem;
+      color: var(--muted);
+      min-height: 18px;
+      margin-bottom: 10px;
+    }
+
+    .status-msg.error { color: var(--danger); }
+
+    /* NWS Alerts */
+    .alerts-container {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .alert-status-ok {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      color: var(--ok);
+      background: rgba(34, 197, 94, 0.08);
+      border: 1px solid rgba(34, 197, 94, 0.28);
+      padding: 6px 12px;
+      border-radius: 10px;
+      align-self: flex-start;
+    }
+
+    .alert-status-muted {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .alert-box {
+      border-radius: 12px;
+      padding: 12px 14px;
+      border: 1px solid var(--danger);
+      background: rgba(255, 59, 92, 0.1);
+    }
+
+    .alert-box.moderate {
+      border-color: var(--warn);
+      background: rgba(245, 158, 11, 0.1);
+    }
+
+    .alert-box.minor {
+      border-color: var(--accent);
+      background: rgba(0, 212, 255, 0.08);
+    }
+
+    .alert-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
+
+    .alert-title {
+      font-weight: 800;
+      font-size: 0.96rem;
+      color: #ff7a90;
+    }
+
+    .alert-box.moderate .alert-title { color: #fbbf24; }
+    .alert-box.minor .alert-title { color: var(--accent); }
+
+    .alert-badge {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.35);
+      color: var(--text);
+    }
+
+    .alert-headline {
+      font-size: 0.85rem;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .alert-details summary {
+      font-size: 0.8rem;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .alert-details p {
+      margin-top: 8px;
+      font-size: 0.8rem;
+      line-height: 1.45;
+      color: #d3dff2;
+      white-space: pre-line;
+    }
+
+    /* Main Weather Card */
+    .weather-card {
+      display: none;
+    }
+
+    .section-card {
+      background: var(--subcard);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      margin-bottom: 14px;
+    }
+
+    .location-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .location-name {
+      font-size: 1.35rem;
+      font-weight: 800;
+    }
+
+    .fav-btn {
+      background: #101b2d;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .fav-btn:hover { border-color: var(--accent); color: var(--text); }
+
+    .fav-btn.saved {
+      border-color: var(--warn);
+      color: var(--warn);
+      background: rgba(245, 158, 11, 0.12);
+    }
+
+    .condition-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 14px 0 18px;
+      gap: 12px;
+    }
+
+    .temp-block {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .icon { font-size: 3.1rem; line-height: 1; }
+
+    .temp {
+      font-size: 3.3rem;
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    .condition-text { text-align: right; }
+
+    .condition-main {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .condition-sub {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .stat {
+      background: var(--tile);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+    }
+
+    .stat-label {
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 5px;
+    }
+
+    .stat-value {
+      font-size: 1.02rem;
+      font-weight: 700;
+    }
+
+    /* Section Headings */
+    .section-title {
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--accent);
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    /* Hourly Forecast */
+    .hourly-strip {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      padding-bottom: 6px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    .hour-card {
+      flex: 0 0 78px;
+      background: var(--tile);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 8px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .hour-time { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+    .hour-icon { font-size: 1.45rem; }
+    .hour-temp { font-size: 0.98rem; font-weight: 700; }
+    .hour-pop { font-size: 0.74rem; color: var(--accent); min-height: 16px; }
+
+    /* 5-Day Forecast */
+    .daily-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .day-row {
+      display: grid;
+      grid-template-columns: 92px 34px 1fr 52px 110px;
+      align-items: center;
+      gap: 10px;
+      background: var(--tile);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+
+    .day-name { font-weight: 700; font-size: 0.92rem; }
+    .day-icon { font-size: 1.35rem; text-align: center; }
+    .day-cond { font-size: 0.85rem; color: var(--muted); }
+    .day-pop { font-size: 0.8rem; color: var(--accent); text-align: right; }
+    .day-temps {
+      text-align: right;
+      font-size: 0.92rem;
+      font-weight: 700;
+    }
+    .day-low { color: var(--muted); font-weight: 500; margin-right: 6px; }
+
+    /* Footer */
+    .footer {
+      margin-top: 4px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      background: var(--accent);
+      border-radius: 50%;
+      margin-right: 6px;
+      box-shadow: 0 0 8px var(--accent);
+    }
+
+    .attribution {
+      margin-top: 14px;
+      text-align: center;
+      font-size: 0.72rem;
+      color: #5b6e8a;
+    }
+
+    .attribution a { color: #7e96b8; text-decoration: none; }
+
+    @media (max-width: 560px) {
+      .grid { grid-template-columns: 1fr; }
+      .condition-row { flex-direction: column; align-items: flex-start; }
+      .condition-text { text-align: left; }
+      .day-row {
+        grid-template-columns: 74px 28px 1fr 44px 86px;
+        gap: 6px;
+        padding: 10px;
+      }
+      .day-cond { font-size: 0.78rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="top-bar">
+      <div class="title">Live Weather</div>
+      <button class="unit-toggle" id="unitToggle">°F / mph</button>
+    </div>
+
+    <form class="search-row" id="searchForm">
+      <input type="text" id="locationInput" placeholder="City, State or ZIP (e.g. Wichita, KS)" required />
+      <button type="submit" class="btn">Search</button>
+      <button type="button" class="btn btn-secondary" id="gpsBtn" title="Use My Location">📍 GPS</button>
+    </form>
+
+    <div class="chip-row" id="favoritesBar" style="display:none;"></div>
+    <div class="chip-row" id="suggestions" style="display:none;"></div>
+    <div class="status-msg" id="statusMsg">Detecting your location...</div>
+
+    <div class="weather-card" id="weatherCard">
+      <div class="alerts-container" id="alertsContainer"></div>
+
+      <div class="section-card">
+        <div class="location-header">
+          <div class="location-name" id="locationName">--</div>
+          <button type="button" class="fav-btn" id="favToggleBtn">☆ Save City</button>
+        </div>
+
+        <div class="condition-row">
+          <div class="temp-block">
+            <div class="icon" id="weatherIcon">--</div>
+            <div class="temp" id="currentTemp">--°</div>
+          </div>
+          <div class="condition-text">
+            <div class="condition-main" id="conditionMain">--</div>
+            <div class="condition-sub" id="conditionSub">--</div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="stat">
+            <div class="stat-label">Feels Like</div>
+            <div class="stat-value" id="feelsLike">--</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Wind</div>
+            <div class="stat-value" id="windInfo">--</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Cloud Cover</div>
+            <div class="stat-value" id="cloudCover">--</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">Next 24 Hours</div>
+        <div class="hourly-strip" id="hourlyStrip"></div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">5-Day Forecast</div>
+        <div class="daily-list" id="dailyList"></div>
+      </div>
+
+      <div class="footer">
+        <div>
+          <span class="live-dot"></span>
+          Last updated: <strong id="lastUpdated">--</strong>
+        </div>
+        <div>
+          Next refresh in <strong id="countdown">5:00</strong>
+          <button type="button" class="unit-toggle" id="manualRefresh" style="margin-left:6px;padding:3px 8px;" title="Refresh Now">↻</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="attribution">
+      Forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0) ·
+      Alerts by <a href="https://www.weather.gov/" target="_blank" rel="noopener">NOAA / NWS</a>
+    </div>
+  </div>
+
+  <script>
+    const REFRESH_SECONDS = 300; // 5 minutes
+    const FAV_STORAGE_KEY = "live_weather_favorites_v1";
+    const UNIT_STORAGE_KEY = "live_weather_metric_v1";
+
+    const US_STATES = {
+      AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
+      CO: "Colorado", CT: "Connecticut", DE: "Delaware", FL: "Florida", GA: "Georgia",
+      HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa",
+      KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland",
+      MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri",
+      MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey",
+      NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio",
+      OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina",
+      SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont",
+      VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming",
+      DC: "District of Columbia"
+    };
+
+    let currentLocation = null; // { name, lat, lon }
+    let favorites = loadFavorites();
+    let useMetric = localStorage.getItem(UNIT_STORAGE_KEY) === "true";
+    let countdown = REFRESH_SECONDS;
+    let timerId = null;
+    let isFetching = false;
+
+    const els = {
+      form: document.getElementById("searchForm"),
+      input: document.getElementById("locationInput"),
+      gpsBtn: document.getElementById("gpsBtn"),
+      unitToggle: document.getElementById("unitToggle"),
+      manualRefresh: document.getElementById("manualRefresh"),
+      favoritesBar: document.getElementById("favoritesBar"),
+      suggestions: document.getElementById("suggestions"),
+      status: document.getElementById("statusMsg"),
+      card: document.getElementById("weatherCard"),
+      alerts: document.getElementById("alertsContainer"),
+      locationName: document.getElementById("locationName"),
+      favToggleBtn: document.getElementById("favToggleBtn"),
+      icon: document.getElementById("weatherIcon"),
+      temp: document.getElementById("currentTemp"),
+      conditionMain: document.getElementById("conditionMain"),
+      conditionSub: document.getElementById("conditionSub"),
+      feelsLike: document.getElementById("feelsLike"),
+      wind: document.getElementById("windInfo"),
+      clouds: document.getElementById("cloudCover"),
+      hourly: document.getElementById("hourlyStrip"),
+      daily: document.getElementById("dailyList"),
+      lastUpdated: document.getElementById("lastUpdated"),
+      countdown: document.getElementById("countdown"),
+    };
+
+    els.unitToggle.textContent = useMetric ? "°C / km/h" : "°F / mph";
+
+    function loadFavorites() {
+      try {
+        const raw = localStorage.getItem(FAV_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveFavorites() {
+      try {
+        localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(favorites));
+      } catch (_) {}
+    }
+
+    function locKey(loc) {
+      return `${Number(loc.lat).toFixed(3)},${Number(loc.lon).toFixed(3)}`;
+    }
+
+    function isFavorited(loc) {
+      if (!loc) return false;
+      const key = locKey(loc);
+      return favorites.some((f) => locKey(f) === key);
+    }
+
+    function renderFavorites() {
+      els.favoritesBar.innerHTML = "";
+      if (!favorites.length) {
+        els.favoritesBar.style.display = "none";
+      } else {
+        els.favoritesBar.style.display = "flex";
+        const label = document.createElement("span");
+        label.className = "chip-label";
+        label.textContent = "Saved:";
+        els.favoritesBar.appendChild(label);
+
+        favorites.forEach((fav) => {
+          const chip = document.createElement("div");
+          chip.className = "chip" + (currentLocation && locKey(currentLocation) === locKey(fav) ? " active" : "");
+
+          const nameSpan = document.createElement("span");
+          nameSpan.textContent = fav.name;
+          nameSpan.onclick = () => {
+            els.suggestions.style.display = "none";
+            selectLocation(fav);
+          };
+
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.className = "chip-remove";
+          removeBtn.textContent = "×";
+          removeBtn.title = `Remove ${fav.name}`;
+          removeBtn.onclick = (e) => {
+            e.stopPropagation();
+            favorites = favorites.filter((f) => locKey(f) !== locKey(fav));
+            saveFavorites();
+            renderFavorites();
+            updateFavButton();
+          };
+
+          chip.appendChild(nameSpan);
+          chip.appendChild(removeBtn);
+          els.favoritesBar.appendChild(chip);
+        });
+      }
+      updateFavButton();
+    }
+
+    function updateFavButton() {
+      if (!currentLocation) return;
+      const saved = isFavorited(currentLocation);
+      els.favToggleBtn.textContent = saved ? "★ Saved" : "☆ Save City";
+      els.favToggleBtn.className = saved ? "fav-btn saved" : "fav-btn";
+    }
+
+    function setStatus(msg, isError = false) {
+      els.status.textContent = msg;
+      els.status.className = isError ? "status-msg error" : "status-msg";
+    }
+
+    function formatCountdown(totalSeconds) {
+      const mins = Math.floor(totalSeconds / 60);
+      const secs = String(totalSeconds % 60).padStart(2, "0");
+      return `${mins}:${secs}`;
+    }
+
+    function degreesToCompass(deg) {
+      const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+      return dirs[Math.round(deg / 22.5) % 16];
+    }
+
+    function decodeWeather(code, isDay = true) {
+      const map = {
+        0:  { label: "Clear", icon: isDay ? "☀️" : "🌙", tag: "Clear Skies" },
+        1:  { label: "Mainly Clear", icon: isDay ? "🌤️" : "🌙", tag: "Mostly Clear" },
+        2:  { label: "Partly Cloudy", icon: isDay ? "⛅" : "☁️", tag: "Cloudy" },
+        3:  { label: "Overcast", icon: "☁️", tag: "Cloudy" },
+        45: { label: "Foggy", icon: "🌫️", tag: "Fog / Cloudy" },
+        48: { label: "Freezing Fog", icon: "🌫️", tag: "Fog / Cloudy" },
+        51: { label: "Light Drizzle", icon: "🌦️", tag: "Raining" },
+        53: { label: "Drizzle", icon: "🌦️", tag: "Raining" },
+        55: { label: "Heavy Drizzle", icon: "🌧️", tag: "Raining" },
+        56: { label: "Freezing Drizzle", icon: "🌧️", tag: "Freezing Rain" },
+        57: { label: "Heavy Frz Drizzle", icon: "🌧️", tag: "Freezing Rain" },
+        61: { label: "Light Rain", icon: "🌧️", tag: "Raining" },
+        63: { label: "Rain", icon: "🌧️", tag: "Raining" },
+        65: { label: "Heavy Rain", icon: "🌧️", tag: "Raining" },
+        66: { label: "Freezing Rain", icon: "🌧️", tag: "Freezing Rain" },
+        67: { label: "Heavy Frz Rain", icon: "🌧️", tag: "Freezing Rain" },
+        71: { label: "Light Snow", icon: "🌨️", tag: "Snowing" },
+        73: { label: "Snow", icon: "❄️", tag: "Snowing" },
+        75: { label: "Heavy Snow", icon: "❄️", tag: "Snowing" },
+        77: { label: "Snow Grains", icon: "🌨️", tag: "Snowing" },
+        80: { label: "Light Showers", icon: "🌦️", tag: "Raining" },
+        81: { label: "Rain Showers", icon: "🌧️", tag: "Raining" },
+        82: { label: "Heavy Showers", icon: "🌧️", tag: "Raining" },
+        85: { label: "Light Snow Shwrs", icon: "🌨️", tag: "Snowing" },
+        86: { label: "Heavy Snow Shwrs", icon: "❄️", tag: "Snowing" },
+        95: { label: "Thunderstorm", icon: "⛈️", tag: "Storm / Raining" },
+        96: { label: "T-Storm + Hail", icon: "⛈️", tag: "Storm / Hail" },
+        99: { label: "Severe T-Storm", icon: "⛈️", tag: "Storm / Hail" },
+      };
+      return map[code] || { label: "Unknown", icon: "🌡️", tag: "Conditions Updated" };
+    }
+
+    function formatHourLabel(isoTime, isFirst) {
+      if (isFirst) return "Now";
+      const hour = parseInt(isoTime.split("T")[1].split(":")[0], 10);
+      if (hour === 0) return "12 AM";
+      if (hour < 12) return `${hour} AM`;
+      if (hour === 12) return "12 PM";
+      return `${hour - 12} PM`;
+    }
+
+    function formatDayLabel(dateStr, index) {
+      if (index === 0) return "Today";
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dt = new Date(y, m - 1, d);
+      return dt.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+    }
+
+    async function fetchNwsAlerts(lat, lon) {
+      els.alerts.innerHTML = "";
+      const url = `https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`;
+
+      try {
+        // Omit custom User-Agent header in browser fetch to prevent CORS preflight blocks
+        const res = await fetch(url);
+        if (res.status === 400 || res.status === 404) {
+          const note = document.createElement("div");
+          note.className = "alert-status-muted";
+          note.textContent = "NWS severe alerts are only available for U.S. locations.";
+          els.alerts.appendChild(note);
+          return;
+        }
+        if (!res.ok) throw new Error("NWS error");
+
+        const data = await res.json();
+        const features = data.features || [];
+
+        if (features.length === 0) {
+          const ok = document.createElement("div");
+          ok.className = "alert-status-ok";
+          ok.textContent = "✓ No active NWS weather alerts";
+          els.alerts.appendChild(ok);
+          return;
+        }
+
+        features.forEach((f) => {
+          const p = f.properties || {};
+          const severity = (p.severity || "Unknown").toLowerCase();
+          let boxClass = "alert-box";
+          if (severity === "moderate") boxClass += " moderate";
+          else if (severity === "minor" || severity === "unknown") boxClass += " minor";
+
+          const box = document.createElement("div");
+          box.className = boxClass;
+
+          const header = document.createElement("div");
+          header.className = "alert-header";
+
+          const title = document.createElement("div");
+          title.className = "alert-title";
+          title.textContent = `⚠️ ${p.event || "Weather Alert"}`;
+
+          const badge = document.createElement("span");
+          badge.className = "alert-badge";
+          badge.textContent = p.severity || "Alert";
+
+          header.appendChild(title);
+          header.appendChild(badge);
+          box.appendChild(header);
+
+          if (p.headline) {
+            const hl = document.createElement("div");
+            hl.className = "alert-headline";
+            hl.textContent = p.headline;
+            box.appendChild(hl);
+          }
+
+          if (p.description || p.instruction) {
+            const details = document.createElement("details");
+            details.className = "alert-details";
+
+            const summary = document.createElement("summary");
+            summary.textContent = "View full NWS details & safety instructions";
+            details.appendChild(summary);
+
+            if (p.description) {
+              const desc = document.createElement("p");
+              desc.textContent = p.description.trim();
+              details.appendChild(desc);
+            }
+            if (p.instruction) {
+              const inst = document.createElement("p");
+              inst.textContent = `Instructions: ${p.instruction.trim()}`;
+              details.appendChild(inst);
+            }
+            box.appendChild(details);
+          }
+
+          els.alerts.appendChild(box);
+        });
+      } catch (_) {
+        const note = document.createElement("div");
+        note.className = "alert-status-muted";
+        note.textContent = "Unable to check NWS alerts right now.";
+        els.alerts.appendChild(note);
+      }
+    }
+
+    async function fetchWeather() {
+      if (!currentLocation || isFetching) return;
+      isFetching = true;
+
+      const tempUnit = useMetric ? "celsius" : "fahrenheit";
+      const windUnit = useMetric ? "kmh" : "mph";
+      const tempSym = useMetric ? "°C" : "°F";
+      const windSym = useMetric ? "km/h" : "mph";
+
+      const forecastUrl =
+        `https://api.open-meteo.com/v1/forecast?latitude=${currentLocation.lat}&longitude=${currentLocation.lon}` +
+        `&current=temperature_2m,apparent_temperature,is_day,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m` +
+        `&hourly=temperature_2m,precipitation_probability,weather_code,is_day` +
+        `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
+        `&temperature_unit=${tempUnit}&wind_speed_unit=${windUnit}&forecast_days=5&timezone=auto`;
+
+      try {
+        const [weatherRes] = await Promise.all([
+          fetch(forecastUrl, { cache: "no-store" }),
+          fetchNwsAlerts(currentLocation.lat, currentLocation.lon)
+        ]);
+
+        if (!weatherRes.ok) throw new Error("Weather request failed");
+        const data = await weatherRes.json();
+
+        // Current conditions
+        const c = data.current;
+        const decoded = decodeWeather(c.weather_code, c.is_day === 1);
+
+        els.locationName.textContent = currentLocation.name;
+        els.icon.textContent = decoded.icon;
+        els.temp.textContent = `${Math.round(c.temperature_2m)}${tempSym}`;
+        els.conditionMain.textContent = decoded.label;
+        els.conditionSub.textContent = decoded.tag;
+        els.feelsLike.textContent = `${Math.round(c.apparent_temperature)}${tempSym}`;
+        els.wind.textContent = `${Math.round(c.wind_speed_10m)} ${windSym} ${degreesToCompass(c.wind_direction_10m)}`;
+        els.clouds.textContent = `${c.cloud_cover}%`;
+
+        // Next 24 Hours
+        const h = data.hourly;
+        const currentHourPrefix = c.time.slice(0, 13);
+        let startIdx = h.time.findIndex((t) => t.slice(0, 13) >= currentHourPrefix);
+        if (startIdx === -1) startIdx = 0;
+
+        els.hourly.innerHTML = "";
+        const endIdx = Math.min(startIdx + 24, h.time.length);
+        for (let i = startIdx; i < endIdx; i++) {
+          const hd = decodeWeather(h.weather_code[i], h.is_day[i] === 1);
+          const pop = h.precipitation_probability[i];
+
+          const card = document.createElement("div");
+          card.className = "hour-card";
+          card.innerHTML = `
+            <div class="hour-time">${formatHourLabel(h.time[i], i === startIdx)}</div>
+            <div class="hour-icon">${hd.icon}</div>
+            <div class="hour-temp">${Math.round(h.temperature_2m[i])}°</div>
+            <div class="hour-pop">${pop > 0 ? `💧 ${pop}%` : ""}</div>
+          `;
+          els.hourly.appendChild(card);
+        }
+
+        // 5-Day Forecast
+        const d = data.daily;
+        els.daily.innerHTML = "";
+        for (let i = 0; i < d.time.length; i++) {
+          const dd = decodeWeather(d.weather_code[i], true);
+          const pop = d.precipitation_probability_max[i];
+
+          const row = document.createElement("div");
+          row.className = "day-row";
+          row.innerHTML = `
+            <div class="day-name">${formatDayLabel(d.time[i], i)}</div>
+            <div class="day-icon">${dd.icon}</div>
+            <div class="day-cond">${dd.label}</div>
+            <div class="day-pop">${pop > 0 ? `💧${pop}%` : ""}</div>
+            <div class="day-temps">
+              <span class="day-low">${Math.round(d.temperature_2m_min[i])}°</span>
+              <span>${Math.round(d.temperature_2m_max[i])}°</span>
+            </div>
+          `;
+          els.daily.appendChild(row);
+        }
+
+        els.lastUpdated.textContent = new Date().toLocaleTimeString([], {
+          hour: "numeric",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+
+        els.card.style.display = "block";
+        renderFavorites();
+        setStatus("");
+      } catch (err) {
+        setStatus("Could not fetch weather right now. Will retry on next cycle.", true);
+      } finally {
+        isFetching = false;
+      }
+    }
+
+    function startAutoRefresh() {
+      if (timerId) clearInterval(timerId);
+      countdown = REFRESH_SECONDS;
+      els.countdown.textContent = formatCountdown(countdown);
+
+      timerId = setInterval(() => {
+        countdown -= 1;
+        if (countdown <= 0) {
+          countdown = REFRESH_SECONDS;
+          fetchWeather();
+        }
+        els.countdown.textContent = formatCountdown(countdown);
+      }, 1000);
+    }
+
+    function selectLocation(loc) {
+      currentLocation = loc;
+      fetchWeather();
+      startAutoRefresh();
+    }
+
+    async function searchLocation(query) {
+      setStatus(`Searching for "${query}"...`);
+      els.suggestions.innerHTML = "";
+      els.suggestions.style.display = "none";
+
+      try {
+        let cityQuery = query;
+        let regionFilter = null;
+
+        if (query.includes(",")) {
+          const parts = query.split(",").map((s) => s.trim());
+          cityQuery = parts[0];
+          const second = (parts[1] || "").toUpperCase();
+          regionFilter = US_STATES[second] ? US_STATES[second].toLowerCase() : second.toLowerCase();
+        }
+
+        let res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityQuery)}&count=10&language=en&format=json`);
+        let data = await res.json();
+
+        if (!data.results || data.results.length === 0) {
+          setStatus(`No location found for "${query}". Try a city name or ZIP code.`, true);
+          return;
+        }
+
+        let results = data.results;
+        if (regionFilter) {
+          const matched = results.filter((p) =>
+            (p.admin1 && p.admin1.toLowerCase().includes(regionFilter)) ||
+            (p.country_code && p.country_code.toLowerCase() === regionFilter) ||
+            (p.country && p.country.toLowerCase().includes(regionFilter))
+          );
+          if (matched.length) results = matched;
+        }
+
+        const formatPlace = (p) => [p.name, p.admin1, p.country_code].filter(Boolean).join(", ");
+        const first = results[0];
+
+        selectLocation({
+          name: formatPlace(first),
+          lat: first.latitude,
+          lon: first.longitude,
+        });
+
+        if (results.length > 1) {
+          els.suggestions.style.display = "flex";
+          const label = document.createElement("span");
+          label.className = "chip-label";
+          label.textContent = "Other matches:";
+          els.suggestions.appendChild(label);
+
+          results.slice(1, 5).forEach((place) => {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "chip";
+            chip.textContent = formatPlace(place);
+            chip.onclick = () => {
+              els.suggestions.innerHTML = "";
+              els.suggestions.style.display = "none";
+              selectLocation({
+                name: formatPlace(place),
+                lat: place.latitude,
+                lon: place.longitude,
+              });
+            };
+            els.suggestions.appendChild(chip);
+          });
+        }
+      } catch (err) {
+        setStatus("Search failed. Check your connection and try again.", true);
+      }
+    }
+
+    function useMyLocation() {
+      if (!navigator.geolocation) {
+        setStatus("Geolocation is not supported by your browser. Search for a city above.", true);
+        return;
+      }
+
+      setStatus("Getting your GPS location...");
+      els.suggestions.innerHTML = "";
+      els.suggestions.style.display = "none";
+
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          let label = `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+
+          try {
+            const res = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
+            const geo = await res.json();
+            const parts = [geo.city || geo.locality, geo.principalSubdivision, geo.countryCode].filter(Boolean);
+            if (parts.length) label = parts.join(", ");
+          } catch (_) {}
+
+          selectLocation({ name: label, lat, lon });
+        },
+        () => {
+          if (favorites.length > 0) {
+            setStatus("GPS denied—loaded your first saved city.");
+            selectLocation(favorites[0]);
+          } else {
+            setStatus("Location permission denied. Enter any city or ZIP code above.", true);
+          }
+        },
+        { enableHighAccuracy: false, timeout: 10000 }
+      );
+    }
+
+    els.form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = els.input.value.trim();
+      if (q) searchLocation(q);
+    });
+
+    els.gpsBtn.addEventListener("click", useMyLocation);
+
+    els.favToggleBtn.addEventListener("click", () => {
+      if (!currentLocation) return;
+      if (isFavorited(currentLocation)) {
+        favorites = favorites.filter((f) => locKey(f) !== locKey(currentLocation));
+      } else {
+        favorites.push({ ...currentLocation });
+      }
+      saveFavorites();
+      renderFavorites();
+    });
+
+    els.unitToggle.addEventListener("click", () => {
+      useMetric = !useMetric;
+      localStorage.setItem(UNIT_STORAGE_KEY, String(useMetric));
+      els.unitToggle.textContent = useMetric ? "°C / km/h" : "°F / mph";
+      if (currentLocation) {
+        fetchWeather();
+        startAutoRefresh();
+      }
+    });
+
+    els.manualRefresh.addEventListener("click", () => {
+      if (currentLocation) {
+        fetchWeather();
+        startAutoRefresh();
+      }
+    });
+
+    renderFavorites();
+    useMyLocation();
+  </script>
+</body>
+</html>
