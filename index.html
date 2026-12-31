@@ -4,7 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#050914" />
-  <title>Live Weather Dashboard</title>
+  <title>Weather</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="icon-512.png" />
+  <link rel="apple-touch-icon" href="icon-512.png" />
+  <meta name="application-name" content="Weather" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     :root {
@@ -305,6 +309,8 @@
       max-width: 100%;
       transition: border-color 0.2s, background 0.2s;
     }
+
+    .chip:disabled { opacity: 0.5; }
 
     .chip span {
       overflow: hidden;
@@ -1216,6 +1222,10 @@
         padding: 10px;
       }
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      .icon-wrap, .brand-dot { animation: none; }
+    }
   </style>
 </head>
 <body data-theme="clear-night">
@@ -1226,13 +1236,13 @@
     <div class="top-bar">
       <div class="brand">
         <span class="brand-dot"></span>
-        <div class="title">Live Weather</div>
+        <div class="title">Weather</div>
       </div>
       <button class="unit-toggle" id="unitToggle">°F / mph / in</button>
     </div>
 
     <form class="search-row" id="searchForm">
-      <input type="text" id="locationInput" placeholder="City, State or ZIP..." required />
+      <input type="text" id="locationInput" placeholder="City, State or ZIP..." enterkeyhint="search" autocomplete="off" autocorrect="off" required />
       <button type="submit" class="btn">Go</button>
       <button type="button" class="btn-gps" id="gpsBtn" title="Use My Location">
         <span>📍</span><span class="gps-text">GPS</span>
@@ -1404,9 +1414,41 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const REFRESH_SECONDS = 300; // 5 minutes
+    const RETRY_SECONDS = 30; // after a failed refresh
     const FAV_STORAGE_KEY = "live_weather_favorites_v1";
     const UNIT_STORAGE_KEY = "live_weather_metric_v1";
     const RADAR_STYLE_KEY = "live_weather_radar_style_v1";
+    const LAST_LOC_KEY = "live_weather_last_location_v1";
+    const FETCH_TIMEOUT_MS = 15000;
+
+    // Storage can throw (private mode, blocked cookies), so every access is guarded.
+    function readStore(key) {
+      try { return localStorage.getItem(key); } catch (_) { return null; }
+    }
+    function writeStore(key, val) {
+      try { localStorage.setItem(key, val); } catch (_) {}
+    }
+
+    // fetch() with a time limit, so a stalled connection can't hang the app.
+    async function fetchJson(url, { signal, ...opts } = {}) {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
+      if (signal) {
+        if (signal.aborted) ctl.abort();
+        else signal.addEventListener("abort", () => ctl.abort(), { once: true });
+      }
+      try {
+        const res = await fetch(url, { ...opts, signal: ctl.signal });
+        if (!res.ok) {
+          const err = new Error(`HTTP ${res.status}`);
+          err.status = res.status;
+          throw err;
+        }
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
 
     const US_STATES = {
       AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
@@ -1426,10 +1468,15 @@
 
     let currentLocation = null;
     let favorites = loadFavorites();
-    let useMetric = localStorage.getItem(UNIT_STORAGE_KEY) === "true";
-    let countdown = REFRESH_SECONDS;
+    let useMetric = readStore(UNIT_STORAGE_KEY) === "true";
+    let nextRefreshAt = 0;
     let timerId = null;
-    let isFetching = false;
+    let weatherCtl = null;      // cancels the forecast request in progress
+    let locationRequestId = 0;  // newest search / GPS / tap wins
+    let shownLocKey = null;     // which city the forecast on screen belongs to
+    let alertsLocKey = null;    // which city the alerts on screen belong to
+    let alertsSignature = "";
+    let statusSticky = false;
 
     /* Radar state */
     let radarMap = null;
@@ -1440,8 +1487,10 @@
     let radarFrameIdx = 0;
     let radarPlaying = false;
     let radarPlayTimer = null;
-    let radarMapStyle = localStorage.getItem(RADAR_STYLE_KEY) || "dark"; // "dark" or "satellite"
+    let radarMapStyle = readStore(RADAR_STYLE_KEY) || "dark"; // "dark" or "satellite"
     let radarBasemaps = null;
+    let radarLoadId = 0;
+    let radarLocKey = null;
 
     const els = {
       form: document.getElementById("searchForm"),
@@ -1504,16 +1553,30 @@
     let particles = [];
     let lightningTimer = 0;
 
+    let fxW = 0;
+    let fxH = 0;
+    let fxLast = 0;
+
     function resizeCanvas() {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-      initParticles();
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const widthChanged = w !== fxW;
+      const grew = h > fxH;
+      if (!widthChanged && !grew) return; // keyboard / address bar: leave the scene alone
+      fxW = w;
+      fxH = h;
+      canvas.style.height = `${h}px`;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (widthChanged || !particles.length) initParticles();
     }
 
     function initParticles() {
       particles = [];
-      const w = canvas.width;
-      const h = canvas.height;
+      const w = fxW;
+      const h = fxH;
 
       if (fxMode === "rain" || fxMode === "storm") {
         const count = fxMode === "storm" ? 95 : 65;
@@ -1571,16 +1634,27 @@
       }
     }
 
+    // Match the phone's status bar to the current sky colour.
+    function syncBarColor() {
+      const color = getComputedStyle(document.body).getPropertyValue("--bg-top").trim();
+      document.querySelector('meta[name="theme-color"]').content = color;
+      try { if (window.AndroidShell) window.AndroidShell.setBarColor(color); } catch (_) {}
+    }
+
     function setWeatherTheme(mode) {
       if (fxMode === mode && document.body.dataset.theme === mode) return;
       fxMode = mode;
       document.body.dataset.theme = mode;
+      syncBarColor();
       initParticles();
     }
 
-    function animateFx() {
-      const w = canvas.width;
-      const h = canvas.height;
+    function animateFx(now = 0) {
+      const w = fxW;
+      const h = fxH;
+      // k = 1 at 60 fps, 0.5 at 120 fps: same speed on every screen
+      const k = fxLast ? Math.min((now - fxLast) / 16.667, 3) : 1;
+      fxLast = now;
       ctx.clearRect(0, 0, w, h);
 
       if (fxMode === "rain" || fxMode === "storm") {
@@ -1592,15 +1666,15 @@
           ctx.moveTo(p.x, p.y);
           ctx.lineTo(p.x - 2.5, p.y + p.len);
           ctx.stroke();
-          p.y += p.speed;
-          p.x -= 1.2;
+          p.y += p.speed * k;
+          p.x -= 1.2 * k;
           if (p.y > h) { p.y = -p.len; p.x = Math.random() * (w + 60); }
         });
         ctx.globalAlpha = 1;
 
         if (fxMode === "storm") {
-          lightningTimer += 1;
-          if (lightningTimer > 320 && Math.random() < 0.015) {
+          lightningTimer += k;
+          if (lightningTimer > 320 && Math.random() < 0.015 * k) {
             lightningTimer = 0;
             els.flashOverlay.style.opacity = "1";
             setTimeout(() => { els.flashOverlay.style.opacity = "0"; }, 110);
@@ -1608,9 +1682,9 @@
         }
       } else if (fxMode === "snow") {
         particles.forEach((p) => {
-          p.drift += 0.015;
-          p.y += p.speed;
-          p.x += Math.sin(p.drift) * 0.5;
+          p.drift += 0.015 * k;
+          p.y += p.speed * k;
+          p.x += Math.sin(p.drift) * 0.5 * k;
           if (p.y > h) { p.y = -6; p.x = Math.random() * w; }
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -1619,7 +1693,7 @@
         });
       } else if (fxMode === "clear-night") {
         particles.forEach((p) => {
-          p.phase += p.speed;
+          p.phase += p.speed * k;
           const alpha = 0.2 + 0.6 * (0.5 + 0.5 * Math.sin(p.phase));
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -1628,7 +1702,7 @@
         });
       } else if (fxMode === "cloudy") {
         particles.forEach((p) => {
-          p.x += p.vx;
+          p.x += p.vx * k;
           if (p.x - p.r > w) p.x = -p.r;
           const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
           grad.addColorStop(0, `rgba(148, 185, 230, ${p.opacity})`);
@@ -1640,8 +1714,8 @@
         });
       } else {
         particles.forEach((p) => {
-          p.x += p.vx;
-          p.y += p.vy;
+          p.x += p.vx * k;
+          p.y += p.vy * k;
           if (p.y < -10) { p.y = h + 10; p.x = Math.random() * w; }
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -1655,13 +1729,16 @@
 
     window.addEventListener("resize", resizeCanvas);
     resizeCanvas();
-    animateFx();
+    syncBarColor();
+    requestAnimationFrame(animateFx);
 
     /* ========================
        LIVE RADAR (LEAFLET + ESRI + IEM NEXRAD / RAINVIEWER)
        ======================== */
-    function isLikelyUs(lat, lon) {
-      return (lat >= 17 && lat <= 72 && lon >= -170 && lon <= -64);
+    // The NEXRAD mosaic only covers the lower 48 (plus nearby Canada / Mexico).
+    // Alaska, Hawaii and Puerto Rico need the global source.
+    function hasNexradCoverage(lat, lon) {
+      return lat >= 24 && lat <= 50 && lon >= -126 && lon <= -66;
     }
 
     function stopRadarPlayback() {
@@ -1742,60 +1819,63 @@
       els.radarLegendBar.className = radarSource === "global" ? "radar-bar global" : "radar-bar";
     }
 
-    async function loadRadarFrames() {
+    // keepState: background refresh, so keep the loop playing / the chosen frame
+    async function loadRadarFrames(keepState = false) {
       if (!radarMap) return;
-      clearRadarLayers();
+      const loadId = ++radarLoadId;
+      const source = radarSource;
       updateRadarTabsUI();
-      els.radarTimeLabel.textContent = "Loading...";
 
-      const cacheBust = Math.floor(Date.now() / 60000);
-
-      if (radarSource === "us") {
-        radarFrames = NEXRAD_OFFSETS.map((minsAgo) => {
+      let frames;
+      if (source === "us") {
+        const cacheBust = Math.floor(Date.now() / 60000);
+        frames = NEXRAD_OFFSETS.map((minsAgo) => {
           const suffix = minsAgo === 0 ? "" : `-m${String(minsAgo).padStart(2, "0")}m`;
           const dt = new Date(Date.now() - minsAgo * 60000);
           const clock = dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
           return {
             url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913${suffix}/{z}/{x}/{y}.png?v=${cacheBust}`,
-            label: minsAgo === 0 ? "Live" : `${clock}`,
+            label: minsAgo === 0 ? "Live" : clock,
             maxNativeZoom: 10,
             layer: null,
           };
         });
-
-        els.radarSlider.max = String(radarFrames.length - 1);
-        showRadarFrame(radarFrames.length - 1);
-        return;
-      }
-
-      // Global radar via RainViewer
-      try {
-        const res = await fetch("https://api.rainviewer.com/public/weather-maps.json", { cache: "no-store" });
-        if (!res.ok) throw new Error("RainViewer unavailable");
-        const rv = await res.json();
-        const past = (rv.radar && rv.radar.past) || [];
-
-        if (!past.length) {
-          els.radarTimeLabel.textContent = "No data";
+      } else {
+        if (!keepState) {
+          clearRadarLayers();
+          els.radarTimeLabel.textContent = "Loading...";
+        }
+        try {
+          const rv = await fetchJson("https://api.rainviewer.com/public/weather-maps.json", { cache: "no-store" });
+          const past = (rv.radar && rv.radar.past) || [];
+          frames = past.map((frame, i) => {
+            const clock = new Date(frame.time * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+            return {
+              url: `${rv.host}${frame.path}/256/{z}/{x}/{y}/2/1_1.png`,
+              label: i === past.length - 1 ? `Live (${clock})` : clock,
+              maxNativeZoom: 7,
+              layer: null,
+            };
+          });
+        } catch (_) {
+          frames = null;
+        }
+        // The user switched source or city while this was loading
+        if (loadId !== radarLoadId) return;
+        if (!frames || !frames.length) {
+          if (!radarFrames.length) els.radarTimeLabel.textContent = frames ? "No data" : "Unavailable";
           return;
         }
-
-        radarFrames = past.map((frame, i) => {
-          const dt = new Date(frame.time * 1000);
-          const clock = dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-          return {
-            url: `${rv.host}${frame.path}/256/{z}/{x}/{y}/2/1_1.png`,
-            label: i === past.length - 1 ? `Live (${clock})` : clock,
-            maxNativeZoom: 7,
-            layer: null,
-          };
-        });
-
-        els.radarSlider.max = String(radarFrames.length - 1);
-        showRadarFrame(radarFrames.length - 1);
-      } catch (_) {
-        els.radarTimeLabel.textContent = "Unavailable";
       }
+
+      const wasPlaying = keepState && radarPlaying;
+      const wasAtEnd = !radarFrames.length || radarFrameIdx >= radarFrames.length - 1;
+      const oldIdx = radarFrameIdx;
+      clearRadarLayers();
+      radarFrames = frames;
+      els.radarSlider.max = String(frames.length - 1);
+      showRadarFrame(keepState && !wasAtEnd ? oldIdx : frames.length - 1);
+      if (wasPlaying) toggleRadarPlay();
     }
 
     function applyRadarBasemap() {
@@ -1815,10 +1895,13 @@
     }
 
     function initOrUpdateRadar(lat, lon, moveView = true) {
-      if (typeof L === "undefined") return;
+      if (typeof L === "undefined") {
+        els.radarTimeLabel.textContent = "Unavailable";
+        return;
+      }
 
       if (!userPickedRadarSource) {
-        radarSource = isLikelyUs(lat, lon) ? "us" : "global";
+        radarSource = hasNexradCoverage(lat, lon) ? "us" : "global";
       }
 
       if (!radarMap) {
@@ -1876,7 +1959,7 @@
         if (radarMap) radarMap.invalidateSize();
       }, 150);
 
-      loadRadarFrames();
+      loadRadarFrames(!moveView);
     }
 
     /* ========================
@@ -1885,7 +1968,10 @@
     function loadFavorites() {
       try {
         const raw = localStorage.getItem(FAV_STORAGE_KEY);
-        return raw ? JSON.parse(raw) : [];
+        const list = raw ? JSON.parse(raw) : [];
+        return Array.isArray(list)
+          ? list.filter((f) => f && f.name && Number.isFinite(f.lat) && Number.isFinite(f.lon))
+          : [];
       } catch {
         return [];
       }
@@ -1920,7 +2006,7 @@
 
           const nameSpan = document.createElement("span");
           nameSpan.textContent = fav.name;
-          nameSpan.onclick = () => {
+          chip.onclick = () => {
             els.suggestions.style.display = "none";
             selectLocation(fav);
           };
@@ -1955,6 +2041,13 @@
     function setStatus(msg, isError = false) {
       els.status.textContent = msg;
       els.status.className = isError ? "status-msg error" : "status-msg";
+      statusSticky = false;
+    }
+
+    // A notice that stays up after the forecast loads
+    function setNotice(msg) {
+      setStatus(msg);
+      statusSticky = true;
     }
 
     function formatCountdown(totalSeconds) {
@@ -2062,7 +2155,9 @@
           h.time[i].slice(0, 13) <= currentHourPrefix
         ) {
           moistureToday += normalizeLiquid(h.precipitation[i], hUnits.precipitation);
+          // Open-Meteo reports thunderstorm rain separately as "showers"
           rainToday += normalizeLiquid(h.rain[i], hUnits.rain);
+          if (h.showers) rainToday += normalizeLiquid(h.showers[i], hUnits.showers);
           snowToday += normalizeSnow(h.snowfall[i], hUnits.snowfall);
         }
       }
@@ -2102,7 +2197,7 @@
         : 0;
       els.gaugeFill.style.height = `${fillPct.toFixed(1)}%`;
 
-      if (snowToday > 0 && snowToday >= rainToday) {
+      if (snowToday > 0 && moistureToday - rainToday >= rainToday) {
         els.gaugeFill.classList.add("snow-mode");
       } else {
         els.gaugeFill.classList.remove("snow-mode");
@@ -2143,32 +2238,66 @@
     /* ========================
        DATA FETCHING
        ======================== */
-    async function fetchNwsAlerts(lat, lon) {
-      els.alerts.innerHTML = "";
-      const url = `https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`;
+    const NWS_COUNTRIES = ["US", "PR", "VI", "GU", "AS", "MP"];
+    const SEVERITY_RANK = { extreme: 0, severe: 1, moderate: 2, minor: 3 };
+
+    function countryOf(loc) {
+      if (loc.cc) return loc.cc;
+      const m = /,\s*([A-Z]{2})$/.exec(loc.name || ""); // cities saved by older versions
+      return m ? m[1] : null;
+    }
+
+    function showAlertNote(className, text) {
+      const note = document.createElement("div");
+      note.className = className;
+      note.textContent = text;
+      els.alerts.replaceChildren(note);
+      alertsSignature = "";
+    }
+
+    async function fetchNwsAlerts(loc, signal) {
+      const { lat, lon } = loc;
+      const key = locKey(loc);
+      if (alertsLocKey !== key) {
+        // Never leave another city's alerts on screen
+        showAlertNote("alert-status-muted", "Checking NWS alerts...");
+        alertsLocKey = key;
+      }
+
+      const cc = countryOf(loc);
+      if (cc && !NWS_COUNTRIES.includes(cc)) {
+        showAlertNote("alert-status-muted", "NWS severe alerts are only available for U.S. locations.");
+        return;
+      }
 
       try {
-        const res = await fetch(url);
-        if (res.status === 400 || res.status === 404) {
-          const note = document.createElement("div");
-          note.className = "alert-status-muted";
-          note.textContent = "NWS severe alerts are only available for U.S. locations.";
-          els.alerts.appendChild(note);
-          return;
-        }
-        if (!res.ok) throw new Error("NWS error");
+        const data = await fetchJson(
+          `https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`,
+          { signal, cache: "no-store" }
+        );
+        if (signal.aborted) return;
 
-        const data = await res.json();
-        const features = data.features || [];
+        const rank = (f) => {
+          const v = SEVERITY_RANK[((f.properties || {}).severity || "").toLowerCase()];
+          return v === undefined ? 4 : v;
+        };
+        const features = (data.features || [])
+          .filter((f) => !f.properties || !f.properties.status || f.properties.status === "Actual")
+          .sort((a, b) => rank(a) - rank(b));
 
         if (features.length === 0) {
-          const ok = document.createElement("div");
-          ok.className = "alert-status-ok";
-          ok.textContent = "✓ No active NWS weather alerts";
-          els.alerts.appendChild(ok);
+          showAlertNote("alert-status-ok", "✓ No active NWS weather alerts");
           return;
         }
 
+        // Unchanged since last refresh: don't collapse details being read
+        const signature = features.map((f) => f.id || (f.properties || {}).id).join("|");
+        if (signature && signature === alertsSignature) {
+          els.alerts.querySelectorAll(".alert-stale").forEach((n) => n.remove());
+          return;
+        }
+
+        const frag = document.createDocumentFragment();
         features.forEach((f) => {
           const p = f.properties || {};
           const severity = (p.severity || "Unknown").toLowerCase();
@@ -2222,19 +2351,35 @@
             box.appendChild(details);
           }
 
-          els.alerts.appendChild(box);
+          frag.appendChild(box);
         });
-      } catch (_) {
-        const note = document.createElement("div");
-        note.className = "alert-status-muted";
-        note.textContent = "Unable to check NWS alerts right now.";
-        els.alerts.appendChild(note);
+        els.alerts.replaceChildren(frag);
+        alertsSignature = signature;
+      } catch (err) {
+        if (signal.aborted) return;
+        if (err.status === 400 || err.status === 404) {
+          showAlertNote("alert-status-muted", "NWS severe alerts are only available for U.S. locations.");
+        } else if (els.alerts.querySelector(".alert-box")) {
+          // Keep active warnings visible if one refresh fails
+          if (!els.alerts.querySelector(".alert-stale")) {
+            const note = document.createElement("div");
+            note.className = "alert-status-muted alert-stale";
+            note.textContent = "Couldn't refresh alerts. Showing the last ones received.";
+            els.alerts.appendChild(note);
+          }
+        } else {
+          showAlertNote("alert-status-muted", "Unable to check NWS alerts right now.");
+        }
       }
     }
 
     async function fetchWeather(moveRadarView = false) {
-      if (!currentLocation || isFetching) return;
-      isFetching = true;
+      if (!currentLocation) return;
+      // A newer request (city or unit change) replaces the one in progress
+      if (weatherCtl) weatherCtl.abort();
+      const ctl = new AbortController();
+      weatherCtl = ctl;
+      const loc = currentLocation;
 
       const tempUnit = useMetric ? "celsius" : "fahrenheit";
       const windUnit = useMetric ? "kmh" : "mph";
@@ -2243,21 +2388,17 @@
       const windSym = useMetric ? "km/h" : "mph";
 
       const forecastUrl =
-        `https://api.open-meteo.com/v1/forecast?latitude=${currentLocation.lat}&longitude=${currentLocation.lon}` +
+        `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}` +
         `&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m` +
-        `&hourly=temperature_2m,precipitation_probability,precipitation,rain,snowfall,weather_code,is_day` +
+        `&hourly=temperature_2m,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,is_day` +
         `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,rain_sum,snowfall_sum` +
         `&temperature_unit=${tempUnit}&wind_speed_unit=${windUnit}&precipitation_unit=${precipUnit}` +
         `&past_days=1&forecast_days=5&timezone=auto`;
 
       try {
-        const [weatherRes] = await Promise.all([
-          fetch(forecastUrl, { cache: "no-store" }),
-          fetchNwsAlerts(currentLocation.lat, currentLocation.lon)
-        ]);
-
-        if (!weatherRes.ok) throw new Error("Weather request failed");
-        const data = await weatherRes.json();
+        fetchNwsAlerts(loc, ctl.signal); // separate, so slow alerts can't hold up the forecast
+        const data = await fetchJson(forecastUrl, { signal: ctl.signal, cache: "no-store" });
+        if (ctl.signal.aborted) return;
 
         const c = data.current;
         const d = data.daily;
@@ -2270,7 +2411,7 @@
         setWeatherTheme(decoded.theme);
 
         // Current conditions
-        els.locationName.textContent = currentLocation.name;
+        els.locationName.textContent = loc.name;
         els.todayHiLo.textContent = `H: ${Math.round(d.temperature_2m_max[todayIdx])}°  ·  L: ${Math.round(d.temperature_2m_min[todayIdx])}°`;
         els.icon.textContent = decoded.icon;
         els.temp.textContent = `${Math.round(c.temperature_2m)}${tempSym}`;
@@ -2357,90 +2498,167 @@
 
         // Reveal card BEFORE initializing Leaflet so map dimensions calculate properly
         els.card.style.display = "block";
-        initOrUpdateRadar(currentLocation.lat, currentLocation.lon, moveRadarView);
+        shownLocKey = locKey(loc);
+        try {
+          const moved = moveRadarView || radarLocKey !== locKey(loc);
+          radarLocKey = locKey(loc);
+          initOrUpdateRadar(loc.lat, loc.lon, moved);
+        } catch (e) {
+          console.error("Radar failed", e);
+        }
 
         renderFavorites();
-        setStatus("");
+        if (!statusSticky) setStatus("");
       } catch (err) {
-        setStatus("Could not fetch weather right now. Will retry on next cycle.", true);
-      } finally {
-        isFetching = false;
+        if (ctl.signal.aborted) return;
+        if (shownLocKey && shownLocKey !== locKey(loc)) {
+          els.card.style.display = "none"; // don't show the previous city's weather as this one's
+        }
+        setStatus(
+          navigator.onLine === false
+            ? "You're offline. Weather will update when you reconnect."
+            : `Could not fetch weather for ${loc.name}. Retrying in 30 seconds.`,
+          true
+        );
+        nextRefreshAt = Math.min(nextRefreshAt, Date.now() + RETRY_SECONDS * 1000);
       }
+    }
+
+    // Uses the clock, not a tick counter: phones freeze timers in the background,
+    // so on return the app refreshes at once if its data is out of date.
+    function tickCountdown() {
+      const left = Math.ceil((nextRefreshAt - Date.now()) / 1000);
+      if (left <= 0) {
+        nextRefreshAt = Date.now() + REFRESH_SECONDS * 1000;
+        fetchWeather(false);
+      }
+      els.countdown.textContent = formatCountdown(left <= 0 ? REFRESH_SECONDS : left);
     }
 
     function startAutoRefresh() {
       if (timerId) clearInterval(timerId);
-      countdown = REFRESH_SECONDS;
-      els.countdown.textContent = formatCountdown(countdown);
-
-      timerId = setInterval(() => {
-        countdown -= 1;
-        if (countdown <= 0) {
-          countdown = REFRESH_SECONDS;
-          fetchWeather(false);
-        }
-        els.countdown.textContent = formatCountdown(countdown);
-      }, 1000);
+      nextRefreshAt = Date.now() + REFRESH_SECONDS * 1000;
+      tickCountdown();
+      timerId = setInterval(tickCountdown, 1000);
     }
 
     function selectLocation(loc) {
+      locationRequestId += 1; // cancels any search or GPS lookup still running
       currentLocation = loc;
       userPickedRadarSource = false;
-      fetchWeather(true);
+      writeStore(LAST_LOC_KEY, JSON.stringify(loc));
+      renderFavorites();
       startAutoRefresh();
+      fetchWeather(true);
+    }
+
+    function loadLastLocation() {
+      try {
+        const loc = JSON.parse(readStore(LAST_LOC_KEY));
+        return loc && loc.name && Number.isFinite(loc.lat) && Number.isFinite(loc.lon) ? loc : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    const STATE_BY_NAME = Object.fromEntries(Object.entries(US_STATES).map(([, n]) => [n.toLowerCase(), n]));
+    const COUNTRY_ALIASES = { uk: "gb", usa: "us", "u.s.": "us", "u.s.a.": "us", america: "us", england: "gb" };
+
+    function toState(text) {
+      const t = (text || "").trim();
+      return US_STATES[t.toUpperCase()] || STATE_BY_NAME[t.toLowerCase()] || null;
+    }
+
+    // Splits "Wichita, KS", "Wichita KS", "Wichita Kansas", "67202-1234", "London, UK"
+    function parseQuery(query) {
+      const q = query.trim().replace(/\s+/g, " ");
+      const zip = /(?:^|\s)(\d{5})(?:-\d{4})?$/.exec(q);
+      if (zip) return { name: zip[1], zip: true };
+
+      if (q.includes(",")) {
+        const [name, region] = q.split(",").map((p) => p.trim());
+        return { name, state: toState(region), region: region || null };
+      }
+      const words = q.split(" ");
+      for (let n = Math.min(3, words.length - 1); n >= 1; n--) {
+        const state = toState(words.slice(-n).join(" "));
+        if (state) return { name: words.slice(0, -n).join(" "), state, region: state, guessed: true };
+      }
+      return { name: q };
+    }
+
+    async function geocode(name) {
+      const data = await fetchJson(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=100&language=en&format=json`
+      );
+      return data.results || [];
     }
 
     async function searchLocation(query) {
+      const requestId = ++locationRequestId;
       setStatus(`Searching for "${query}"...`);
       els.suggestions.innerHTML = "";
       els.suggestions.style.display = "none";
 
       try {
-        let cityQuery = query;
-        let regionFilter = null;
+        const parsed = parseQuery(query);
+        let results = [];
 
-        if (query.includes(",")) {
-          const parts = query.split(",").map((s) => s.trim());
-          cityQuery = parts[0];
-          const second = (parts[1] || "").toUpperCase();
-          regionFilter = US_STATES[second] ? US_STATES[second].toLowerCase() : second.toLowerCase();
-        }
+        // "Oklahoma City", "New York": try the whole phrase when the last word only might be a state
+        if (parsed.guessed) results = await geocode(query);
+        const exactPhrase = results.length > 0;
+        if (!exactPhrase) results = await geocode(parsed.name);
+        if (requestId !== locationRequestId) return;
 
-        let res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityQuery)}&count=10&language=en&format=json`);
-        let data = await res.json();
-
-        if (!data.results || data.results.length === 0) {
+        if (!results.length) {
           setStatus(`No location found for "${query}". Try a city name or ZIP code.`, true);
           return;
         }
 
-        let results = data.results;
-        if (regionFilter) {
-          const matched = results.filter((p) =>
-            (p.admin1 && p.admin1.toLowerCase().includes(regionFilter)) ||
-            (p.country_code && p.country_code.toLowerCase() === regionFilter) ||
-            (p.country && p.country.toLowerCase().includes(regionFilter))
-          );
+        let missedRegion = false;
+        if (parsed.zip) {
+          const us = results.filter((p) => p.country_code === "US");
+          if (us.length) results = us;
+        } else if (parsed.region && !exactPhrase) {
+          const raw = parsed.region.toLowerCase();
+          const region = COUNTRY_ALIASES[raw] || raw;
+          const inState = (p) => p.country_code === "US" && p.admin1 === parsed.state;
+          const inRegion = (p) =>
+            (p.admin1 || "").toLowerCase() === region ||
+            (p.country_code || "").toLowerCase() === region ||
+            (p.country || "").toLowerCase() === region;
+
+          let matched = parsed.state ? results.filter(inState) : [];
+          if (!matched.length) matched = results.filter(inRegion);
           if (matched.length) results = matched;
+          else missedRegion = true;
         }
 
         const formatPlace = (p) => [p.name, p.admin1, p.country_code].filter(Boolean).join(", ");
-        const first = results[0];
+        const toLoc = (p) => ({ name: formatPlace(p), lat: p.latitude, lon: p.longitude, cc: p.country_code });
 
-        selectLocation({
-          name: formatPlace(first),
-          lat: first.latitude,
-          lon: first.longitude,
+        const seen = new Set();
+        results = results.filter((p) => {
+          const name = formatPlace(p);
+          return seen.has(name) ? false : seen.add(name);
         });
 
-        if (results.length > 1) {
+        if (missedRegion) {
+          setStatus(`Couldn't find ${parsed.name} in ${parsed.state || parsed.region}. Did you mean one of these?`, true);
+        } else {
+          selectLocation(toLoc(results[0]));
+          els.input.value = "";
+        }
+
+        const others = missedRegion ? results.slice(0, 5) : results.slice(1, 5);
+        if (others.length) {
           els.suggestions.style.display = "flex";
           const label = document.createElement("span");
           label.className = "chip-label";
-          label.textContent = "Other matches:";
+          label.textContent = missedRegion ? "Matches:" : "Other matches:";
           els.suggestions.appendChild(label);
 
-          results.slice(1, 5).forEach((place) => {
+          others.forEach((place) => {
             const chip = document.createElement("button");
             chip.type = "button";
             chip.className = "chip";
@@ -2448,21 +2666,20 @@
             chip.onclick = () => {
               els.suggestions.innerHTML = "";
               els.suggestions.style.display = "none";
-              selectLocation({
-                name: formatPlace(place),
-                lat: place.latitude,
-                lon: place.longitude,
-              });
+              setStatus("");
+              selectLocation(toLoc(place));
             };
             els.suggestions.appendChild(chip);
           });
         }
       } catch (err) {
+        if (requestId !== locationRequestId) return;
         setStatus("Search failed. Check your connection and try again.", true);
       }
     }
 
     function useMyLocation() {
+      const requestId = ++locationRequestId;
       if (!navigator.geolocation) {
         setStatus("Geolocation is not supported by your browser. Search for a city above.", true);
         return;
@@ -2474,28 +2691,38 @@
 
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
+          if (requestId !== locationRequestId) return; // user already picked a city
           const lat = pos.coords.latitude;
           const lon = pos.coords.longitude;
+          let cc = null;
           let label = `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
 
           try {
-            const res = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
-            const geo = await res.json();
+            const geo = await fetchJson(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
             const parts = [geo.city || geo.locality, geo.principalSubdivision, geo.countryCode].filter(Boolean);
+            cc = geo.countryCode || null;
             if (parts.length) label = parts.join(", ");
           } catch (_) {}
 
-          selectLocation({ name: label, lat, lon });
+          if (requestId !== locationRequestId) return;
+          setStatus("");
+          selectLocation({ name: label, lat, lon, cc });
         },
-        () => {
-          if (favorites.length > 0) {
-            setStatus("GPS denied—loaded your first saved city.");
+        (err) => {
+          if (requestId !== locationRequestId) return;
+          const why = err.code === 1
+            ? "Location permission is off."
+            : "Couldn't get your location. Check that Location is turned on.";
+          if (currentLocation) {
+            setNotice(`${why} Showing ${currentLocation.name}.`);
+          } else if (favorites.length > 0) {
+            setNotice(`${why} Showing your first saved city.`);
             selectLocation(favorites[0]);
           } else {
-            setStatus("Location permission denied. Enter any city or ZIP code above.", true);
+            setStatus(`${why} Enter any city or ZIP code above.`, true);
           }
         },
-        { enableHighAccuracy: false, timeout: 10000 }
+        { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 }
       );
     }
 
@@ -2503,7 +2730,10 @@
     els.form.addEventListener("submit", (e) => {
       e.preventDefault();
       const q = els.input.value.trim();
-      if (q) searchLocation(q);
+      if (q) {
+        els.input.blur(); // hide the keyboard
+        searchLocation(q);
+      }
     });
 
     els.gpsBtn.addEventListener("click", useMyLocation);
@@ -2521,7 +2751,7 @@
 
     els.unitToggle.addEventListener("click", () => {
       useMetric = !useMetric;
-      localStorage.setItem(UNIT_STORAGE_KEY, String(useMetric));
+      writeStore(UNIT_STORAGE_KEY, String(useMetric));
       updateUnitButton();
       if (currentLocation) {
         fetchWeather(false);
@@ -2552,7 +2782,7 @@
 
     els.radarStyleBtn.addEventListener("click", () => {
       radarMapStyle = radarMapStyle === "satellite" ? "dark" : "satellite";
-      try { localStorage.setItem(RADAR_STYLE_KEY, radarMapStyle); } catch (_) {}
+      writeStore(RADAR_STYLE_KEY, radarMapStyle);
       applyRadarBasemap();
     });
 
@@ -2569,7 +2799,21 @@
       showRadarFrame(parseInt(e.target.value, 10));
     });
 
+    // Refresh as soon as the phone is back online or the app is reopened
+    window.addEventListener("online", () => {
+      if (currentLocation) { startAutoRefresh(); fetchWeather(false); }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && timerId) tickCountdown();
+    });
+
+    // Lets the site install as an app
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+
     renderFavorites();
+    // Show the last city right away, then switch to GPS when it answers
+    const lastLocation = loadLastLocation();
+    if (lastLocation) selectLocation(lastLocation);
     useMyLocation();
   </script>
 </body>

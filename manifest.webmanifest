@@ -1,0 +1,14 @@
+{
+  "name": "Weather",
+  "short_name": "Weather",
+  "description": "Live forecast, radar, rain gauge and NWS alerts",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#04070e",
+  "theme_color": "#101638",
+  "icons": [
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
