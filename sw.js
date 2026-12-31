@@ -1,7 +1,7 @@
 // Always tries the network first, so site updates show up in the app right away.
 // The saved copy is only used when the phone is offline. Weather data is never cached.
-const CACHE = "weather-app-v1";
-const FILES = ["./", "manifest.webmanifest", "icon-512.png", "icon-maskable.png"];
+const CACHE = "weather-app-v2";
+const FILES = ["./", "manifest.webmanifest", "icon-512.png", "icon-maskable.png", "sky.jpg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
